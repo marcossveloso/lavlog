@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAV-LOG – ficha técnica</title>
+<meta name="claude:search" content="Ficha técnica do LAV-LOG, uma caixa-preta de baixo custo para extratoras de lavanderia industrial. Mostra a arquitetura do sistema, sensores, CLP, supervisório, torre de sinalização, a gravação antes e depois da falha e o plano de testes da bancada. Página para ler no celular, em grafite e laranja.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ficha técnica de máquina, direta, como uma placa de identificação
+   IDEA: a página se comporta como o painel elétrico da bancada: blocos ligados por fios
+   PICTURE: diagrama do fluxo do sinal, da extratora até a torre e o supervisório
+   COLOUR and TYPE: grafite, laranja de sinal; Barlow Condensed + Barlow
+   LAYOUT: coluna única pensada para celular, faixas de largura total */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#16181c);--card:light-dark(#fff,#1f2227);--ink:light-dark(#1d1f23,#ececea);--mute:light-dark(#5d6168,#a9adb4);--navy:#24282f;--org:#ed8f28;--line:light-dark(#dcdcd8,#33363d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+h2{font-size:clamp(28px,5vw,40px);margin-bottom:14px}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}.wrap{max-width:1040px;margin:0 auto}
+p{margin:0 0 12px;max-width:68ch}.mute{color:var(--mute)}
+.fig{position:relative}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--navy);color:#fff}
+.hero h1{font-size:clamp(44px,9vw,72px)}.hero h1 span{color:var(--org)}
+.hero p{color:#c8cbd0;font-size:17px}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.tags b{font-weight:600;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:99px;padding:5px 12px;font-size:14px}
+</style>
+<header class="band hero"><div class="wrap">
+  <p style="margin-bottom:6px;color:var(--org);font-weight:600">Ficha técnica do projeto</p>
+  <h1>LAV-<span>LOG</span></h1>
+  <p style="margin-top:10px">Caixa-preta de baixo custo para extratoras de lavanderia industrial. Grava o que a máquina estava fazendo antes e depois de cada falha, para a manutenção ir direto à causa.</p>
+  <div class="tags"><b>ESP32</b><b>Modbus</b><b>CLP Siemens · TIA Portal</b><b>Elipse E3</b><b>Torre de sinalização</b></div>
+</div></header>
+
+<style>
+.flow{display:grid;gap:10px;margin-top:8px}
+.node{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center}
+.node i{font-style:normal;width:44px;height:44px;border-radius:50%;background:var(--org);color:#fff;display:grid;place-items:center;font:700 22px "Barlow Condensed",sans-serif}
+.node h3{font-size:22px}.node p{margin:2px 0 0;font-size:15px;color:var(--mute)}
+.wire{height:22px;width:4px;background:var(--org);margin:-6px 0 -6px 34px;border-radius:2px}
+@media(min-width:900px){.flow{grid-template-columns:repeat(5,minmax(0,1fr));gap:0;align-items:stretch}.node{grid-template-columns:1fr;text-align:left;margin:0 6px}.wire{display:none}}
+</style>
+<section class="band"><div class="wrap">
+  <h2>Como o sinal anda</h2>
+  <p class="mute">Do motor da extratora até a tela do supervisório, em cinco passos.</p>
+  <div class="flow" id="flow"></div>
+</div></section>
+
+<style>
+.ring{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:center}
+@media(min-width:760px){.ring{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+.tl{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:18px}
+.bar{display:flex;height:54px;border-radius:10px;overflow:hidden;font:600 15px Barlow,sans-serif;color:#fff}
+.bar div{display:grid;place-items:center;text-align:center;padding:0 6px}
+.ev{position:relative}.ev::after{content:"";position:absolute;left:0;top:-8px;bottom:-8px;width:4px;background:#d93025;border-radius:2px}
+.scale{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:8px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap ring">
+  <div>
+    <h2>A caixa-preta</h2>
+    <p>O ESP32 guarda os últimos minutos de leitura numa <b>memória circular</b>: os dados mais novos sempre substituem os mais antigos.</p>
+    <p>Quando acontece uma falha, ele congela <b>5 minutos antes</b> e grava mais <b>1 minuto depois</b>. Esse pacote vira o registro do evento, com data, hora e custo estimado da parada.</p>
+  </div>
+  <div class="tl">
+    <div class="bar">
+      <div style="flex:5;background:var(--navy)">5 min antes</div>
+      <div class="ev" style="flex:1;background:var(--org)">1 min depois</div>
+    </div>
+    <div class="scale"><span>−5:00</span><span style="color:#d93025;font-weight:600">falha</span><span>+1:00</span></div>
+  </div>
+</div></section>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:16px}
+.card h3{font-size:22px;margin-bottom:4px}.card p{font-size:15px;margin:0;color:var(--mute)}
+.lamp{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+.lamp span{width:22px;height:22px;border-radius:50%;flex:none;box-shadow:inset 0 -3px 0 rgba(0,0,0,.2)}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>O que ele mede e mostra</h2>
+  <div class="grid" id="meas"></div>
+  <h3 style="font-size:24px;margin:26px 0 10px">Torre de sinalização</h3>
+  <div class="grid" id="tower"></div>
+</div></section>
+
+<style>
+.test{background:var(--navy);color:#fff}.test .card{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.18)}
+.test .card p{color:#c8cbd0}.big{font:700 clamp(40px,8vw,56px)/1 "Barlow Condensed",sans-serif;color:var(--org)}
+</style>
+<section class="band test"><div class="wrap">
+  <h2>Ensaio na bancada</h2>
+  <p style="color:#c8cbd0">Um motor com inversor gira um disco. Uma massa presa no disco simula a roupa desbalanceada, e um freio leve simula sobrecarga.</p>
+  <div class="grid" style="margin-top:16px">
+    <div class="card"><div class="big">90%</div><h3>Detecção</h3><p>Meta: detectar pelo menos 90% das falhas provocadas.</p></div>
+    <div class="card"><div class="big">1 em 20</div><h3>Alarme falso</h3><p>Meta: no máximo 1 alarme falso a cada 20 ciclos normais.</p></div>
+    <div class="card"><div class="big">20</div><h3>Ensaios</h3><p>20 ensaios de cada tipo de falha.</p></div>
+  </div>
+</div></section>
+
+<style>
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:14px;overflow:hidden;border:2px solid var(--line)}
+th,td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);font-size:15px}th{font-weight:600;background:light-dark(#ececea,#2a2d33)}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;font-weight:600}.stack td:empty{display:none}}
+</style>
+<section class="band"><div class="wrap">
+  <h2>Componentes</h2>
+  <table class="stack"><thead><tr><th>Parte</th><th>Função</th></tr></thead><tbody id="parts"></tbody></table>
+</div></section>
+
+<style>
+.cost td:nth-child(2),.cost th:nth-child(2){text-align:right;white-space:nowrap}
+.cost tfoot td{font-weight:700;font-size:17px;background:light-dark(#fff4e8,#2a1f12);border-bottom:0}
+.cost tfoot td:nth-child(2){color:var(--org)}
+.src{font-size:13px;color:var(--mute)}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Quanto custa por extratora</h2>
+  <p class="mute">Faixa de preço de cada item para montar o kit em <b>uma</b> extratora, do mais barato ao mais robusto.</p>
+  <table class="stack cost"><thead><tr><th>Item</th><th>Preço</th><th>Referência</th></tr></thead><tbody id="cost"></tbody>
+  <tfoot><tr><td data-l="Item">Total por extratora</td><td data-l="Preço" id="tot"></td><td data-l="Referência">kit + instalação</td></tr></tfoot></table>
+  <p class="src" style="margin-top:10px">Preços pesquisados em lojas online (Mercado Livre, Magalu e loja de automação) em dezembro de 2026. Itens marcados como “estimativa” não tiveram preço confirmado na pesquisa. Não entram no kit: o inversor (a extratora já tem), o CLP e o supervisório Elipse, que ficam na central da lavanderia e atendem várias máquinas.</p>
+</div></section>
+
+<style>.foot{border-top:2px solid var(--line)}.foot p{font-size:15px}</style>
+<footer class="band foot"><div class="wrap">
+  <h2 style="font-size:28px">Equipe</h2>
+  <p>Daniel Amaral, Marcos Paulo, Marcus Vinícius, Pedro Arthur, Victor Melo e Vitor Gabriel.</p>
+  <p class="mute">Orientadora: Elaine Andrade · Técnico em Automação Industrial · SENAI</p>
+</div></footer>
+
+<script>
+{
+const flow=[
+ ["Extratora","O motor gira o cesto. É aqui que a falha acontece."],
+ ["Sensores + inversor","Vibração e corrente do motor; o inversor informa alarmes e velocidade por Modbus."],
+ ["ESP32 (caixa IP65)","Lê tudo, guarda na memória circular e grava o evento quando há falha."],
+ ["CLP Siemens","Programado no TIA Portal: compara com a faixa normal e aciona a torre."],
+ ["Elipse E3","Supervisório: mostra os dados ao vivo, o histórico de eventos e o custo."]
+];
+document.getElementById('flow').innerHTML=flow.map((n,i)=>(i?'<div class="wire"></div>':'')+`<div class="node"><i>${i+1}</i><div><h3>${n[0]}</h3><p>${n[1]}</p></div></div>`).join('');
+const meas=[
+ ["Vibração","Mostra roupa mal distribuída, folga e desgaste de rolamento."],
+ ["Corrente do motor","Mostra esforço demais, sobrecarga e travamento."],
+ ["Alarmes do inversor","Código da falha com data e hora, direto do inversor."],
+ ["Custo do evento","Tempo parado convertido em custo estimado."]
+];
+document.getElementById('meas').innerHTML=meas.map(m=>`<div class="card"><h3>${m[0]}</h3><p>${m[1]}</p></div>`).join('');
+const tower=[
+ ["#1e9e4a","Verde","Funcionando dentro da faixa normal."],
+ ["#f2b705","Amarelo","Atenção: leitura saindo da faixa normal."],
+ ["#d93025","Vermelho","Falha: evento gravado, chamar a manutenção."]
+];
+document.getElementById('tower').innerHTML=tower.map(t=>`<div class="card"><div class="lamp"><span style="background:${t[0]}"></span><h3>${t[1]}</h3></div><p>${t[2]}</p></div>`).join('');
+const parts=[
+ ["ESP32","Coleta das leituras e memória circular"],
+ ["Sensor de vibração","Mede a vibração do cesto"],
+ ["Sensor de corrente","Mede o esforço do motor"],
+ ["Inversor de frequência","Aciona o motor e envia alarmes por Modbus"],
+ ["Caixa IP65","Protege a eletrônica da água e do vapor"],
+ ["CLP Siemens","Lógica de alarme e torre (TIA Portal)"],
+ ["Supervisório Elipse E3","Telas, histórico e custo"],
+ ["Torre de sinalização","Verde, amarelo e vermelho"]
+];
+const cost=[
+ ["ESP32 DevKit",35,70,"Mercado Livre"],
+ ["Sensor de corrente SCT-013",44,80,"Mercado Livre"],
+ ["Sensor de vibração (acelerômetro)",20,45,"estimativa"],
+ ["Módulo RS485 (Modbus com o inversor)",10,25,"estimativa"],
+ ["Fonte 24 V",43,120,"Magalu / estimativa trilho DIN"],
+ ["Regulador 24 V → 5 V (LM2596)",14,33,"Magalu"],
+ ["Caixa hermética IP65",26,130,"Mercado Livre"],
+ ["Torre de sinalização 3 cores 24 V",105,280,"loja de automação / Mercado Livre"],
+ ["Cabos, conectores e prensa-cabos",30,80,"estimativa"],
+ ["Instalação (cerca de 2 h de técnico)",60,110,"estimativa"]
+];
+const R=v=>'R$ '+v.toLocaleString('pt-BR');
+document.getElementById('cost').innerHTML=cost.map(c=>`<tr><td data-l="Item">${c[0]}</td><td data-l="Preço">${R(c[1])} – ${R(c[2])}</td><td data-l="Referência" class="src">${c[3]}</td></tr>`).join('');
+const lo=cost.reduce((a,c)=>a+c[1],0),hi=cost.reduce((a,c)=>a+c[2],0);
+document.getElementById('tot').textContent=R(lo)+' – '+R(hi);
+document.getElementById('parts').innerHTML=parts.map(p=>`<tr><td data-l="Parte"><b>${p[0]}</b></td><td data-l="Função">${p[1]}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
